@@ -24,7 +24,7 @@ export const useSpeech = () => {
 };
 
 export const SpeechProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [recognition, setRecognition] = useState<any | null>(null);
+  const [recognition, setRecognition] = useState<SpeechRecognition | null>(null);
   const [speechSynthesis, setSpeechSynthesis] = useState<SpeechSynthesis | null>(null);
   const [isListening, setIsListening] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
@@ -36,29 +36,33 @@ export const SpeechProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (typeof window !== 'undefined') {
       // Web Speech API check
       if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
-        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-        const recognitionInstance = new SpeechRecognition();
+        // Use our type-safe approach to get the correct constructor
+        const SpeechRecognitionConstructor = window.SpeechRecognition || window.webkitSpeechRecognition;
         
-        recognitionInstance.continuous = false;
-        recognitionInstance.interimResults = false;
-        recognitionInstance.lang = 'en-US';
-        
-        recognitionInstance.onresult = (event: any) => {
-          const transcript = event.results[0][0].transcript;
-          setRecognized(transcript.toLowerCase().trim());
-        };
-        
-        recognitionInstance.onerror = (event: any) => {
-          console.error('Speech recognition error', event);
-          setIsListening(false);
-          toast.error('Failed to recognize speech. Please try again.');
-        };
-        
-        recognitionInstance.onend = () => {
-          setIsListening(false);
-        };
-        
-        setRecognition(recognitionInstance);
+        if (SpeechRecognitionConstructor) {
+          const recognitionInstance = new SpeechRecognitionConstructor();
+          
+          recognitionInstance.continuous = false;
+          recognitionInstance.interimResults = false;
+          recognitionInstance.lang = 'en-US';
+          
+          recognitionInstance.onresult = (event: SpeechRecognitionEvent) => {
+            const transcript = event.results[0][0].transcript;
+            setRecognized(transcript.toLowerCase().trim());
+          };
+          
+          recognitionInstance.onerror = (event: SpeechRecognitionError) => {
+            console.error('Speech recognition error', event);
+            setIsListening(false);
+            toast.error('Failed to recognize speech. Please try again.');
+          };
+          
+          recognitionInstance.onend = () => {
+            setIsListening(false);
+          };
+          
+          setRecognition(recognitionInstance);
+        }
       } else {
         toast.error('Speech recognition is not supported in this browser.');
       }
