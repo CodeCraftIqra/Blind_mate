@@ -1,4 +1,3 @@
-
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSpeech } from '@/contexts/SpeechContext';
@@ -24,15 +23,16 @@ interface Location {
 }
 
 const LocationSharing = () => {
-  const { speak, startListening, recognized, resetRecognized } = useSpeech();
+  const { speak, startListening, recognized, resetRecognized, isListening } = useSpeech();
   const navigate = useNavigate();
   const [contacts, setContacts] = useState<Contact[]>([]);
-  const [listeningMode, setListeningMode] = useState<'none' | 'name' | 'relation' | 'phone' | 'sharing'>('none');
+  const [listeningMode, setListeningMode] = useState<'none' | 'name' | 'relation' | 'phone' | 'sharing' | 'mapConfirmation'>('none');
   const [newContact, setNewContact] = useState<Partial<Contact>>({});
   const [isSharing, setIsSharing] = useState(false);
   const [currentLocation, setCurrentLocation] = useState<Location | null>(null);
   const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
+  const [locationDetails, setLocationDetails] = useState<string | null>(null);
 
   useEffect(() => {
     speak("Location Sharing. You can add family contacts or share your live location. To add a contact, say 'add contact'. To share your location, say 'share location'. To go back, say 'go back' or 'home'.");
@@ -76,6 +76,22 @@ const LocationSharing = () => {
 
     if (recognized.includes('get my location')) {
       fetchCurrentLocation();
+      return;
+    }
+
+    // Added a new case to handle map confirmation
+    if (listeningMode === 'mapConfirmation') {
+      if (recognized.includes('yes') || recognized.includes('open') || recognized.includes('sure') || recognized.includes('okay')) {
+        speak("Opening Google Maps for you.", () => {
+          openLocationInMaps();
+          // After opening maps, get more detailed location information
+          getDetailedLocationInfo();
+        });
+      } else if (recognized.includes('no') || recognized.includes("don't") || recognized.includes('not')) {
+        speak("Okay, I won't open Google Maps. Your location is still captured and ready to share.");
+      }
+      setListeningMode('none');
+      resetRecognized();
       return;
     }
 
@@ -124,13 +140,21 @@ const LocationSharing = () => {
           setIsSharing(true);
 
           if (currentLocation) {
-            const locationMessage = `Your current location is captured successfully. I've created a link to Google Maps at latitude ${currentLocation.latitude.toFixed(6)} and longitude ${currentLocation.longitude.toFixed(6)}. This location would be shared with ${contact.name}. In the full version, this would send your live location to their phone. To stop sharing, say 'stop sharing'.`;
-            speak(locationMessage);
+            const locationMessage = `Your current location is captured successfully. I've created a link to Google Maps at latitude ${currentLocation.latitude.toFixed(6)} and longitude ${currentLocation.longitude.toFixed(6)}. This location would be shared with ${contact.name}. Would you like me to open Google Maps for you?`;
+            speak(locationMessage, () => {
+              setListeningMode('mapConfirmation');
+              resetRecognized();
+              setTimeout(() => startListening(), 500);
+            });
           } else {
             speak("Trying to get your current location.", () => {
               fetchCurrentLocation(() => {
                 if (currentLocation) {
-                  speak(`Your location has been captured successfully and is ready to share with ${contact.name}. To stop sharing, say 'stop sharing'.`);
+                  speak(`Your location has been captured successfully and is ready to share with ${contact.name}. Would you like me to open Google Maps for you?`, () => {
+                    setListeningMode('mapConfirmation');
+                    resetRecognized();
+                    setTimeout(() => startListening(), 500);
+                  });
                 }
               });
             });
@@ -171,7 +195,11 @@ const LocationSharing = () => {
           });
           
           if (!isSharing) {
-            speak(`Your location has been captured successfully. The coordinates are latitude ${latitude.toFixed(6)} and longitude ${longitude.toFixed(6)}. A Google Maps link has been generated.`);
+            speak(`Your location has been captured successfully. The coordinates are latitude ${latitude.toFixed(6)} and longitude ${longitude.toFixed(6)}. A Google Maps link has been generated. Would you like me to open Google Maps for you?`, () => {
+              setListeningMode('mapConfirmation');
+              resetRecognized();
+              setTimeout(() => startListening(), 500);
+            });
           }
           
           if (callback) callback();
@@ -193,6 +221,39 @@ const LocationSharing = () => {
       setLocationError(errorMsg);
       toast.error(errorMsg);
       speak(errorMsg);
+    }
+  };
+
+  // Add a new function to get detailed location information
+  const getDetailedLocationInfo = async () => {
+    if (!currentLocation) return;
+    
+    try {
+      speak("Getting detailed location information. Please wait.");
+      
+      const { latitude, longitude } = currentLocation;
+      const response = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=18&addressdetails=1`
+      );
+      
+      if (!response.ok) {
+        throw new Error("Failed to fetch location details");
+      }
+      
+      const data = await response.json();
+      
+      if (data && data.display_name) {
+        const details = data.display_name;
+        setLocationDetails(details);
+        
+        // Speak the location details
+        speak(`Your current location is ${details}.`);
+      } else {
+        speak("I couldn't get detailed information about your location.");
+      }
+    } catch (error) {
+      console.error("Error fetching location details:", error);
+      speak("I'm sorry, I couldn't get detailed information about your location.");
     }
   };
 
@@ -238,7 +299,6 @@ const LocationSharing = () => {
   const openLocationInMaps = () => {
     if (currentLocation) {
       window.open(currentLocation.mapLink, '_blank');
-      speak("Opening location in Google Maps.");
     }
   };
 
@@ -291,6 +351,9 @@ const LocationSharing = () => {
                   <p className="text-sm">Latitude: {currentLocation.latitude.toFixed(6)}</p>
                   <p className="text-sm">Longitude: {currentLocation.longitude.toFixed(6)}</p>
                   <p className="text-sm">Last updated: {new Date(currentLocation.timestamp).toLocaleTimeString()}</p>
+                  {locationDetails && (
+                    <p className="text-sm mt-1">Address: {locationDetails}</p>
+                  )}
                 </div>
               </div>
               <div className="mt-2">
@@ -302,6 +365,22 @@ const LocationSharing = () => {
                 >
                   Open in Google Maps
                 </Button>
+                {!isListening && listeningMode !== 'mapConfirmation' && (
+                  <Button 
+                    size="sm" 
+                    variant="outline" 
+                    className="text-blue-700 border-blue-400 hover:bg-blue-100 ml-2"
+                    onClick={() => {
+                      speak("Would you like me to open Google Maps for you?", () => {
+                        setListeningMode('mapConfirmation');
+                        resetRecognized();
+                        setTimeout(() => startListening(), 500);
+                      });
+                    }}
+                  >
+                    Ask Again
+                  </Button>
+                )}
               </div>
             </div>
           </div>
