@@ -6,6 +6,7 @@ import FeatureCard from '@/components/FeatureCard';
 import VoiceActionButton from '@/components/VoiceActionButton';
 import ListeningIndicator from '@/components/ListeningIndicator';
 import SpeakingIndicator from '@/components/SpeakingIndicator';
+import { Button } from '@/components/ui/button';
 
 const Home = () => {
   const { speak, startListening, recognized, resetRecognized } = useSpeech();
@@ -110,12 +111,32 @@ const Home = () => {
       }, 1000);
     });
   };
+  
+  // Function to manually trigger welcome message
+  const triggerWelcome = () => {
+    const welcomeMessage = "Hi, I'm Blind-Mate. I'm here to help you. You can say: Navigation Assistance, Medicine Reminders, Currency Recognition, or Live Location Sharing.";
+    speak(welcomeMessage, () => {
+      setTimeout(() => {
+        startListening();
+      }, 500);
+    });
+  };
 
   return (
     <div className="min-h-screen bg-blindmate-white p-4 md:p-8">
       <header className="text-center mb-8">
         <h1 className="text-3xl md:text-4xl font-bold text-blindmate-darkBlue mb-2">Blind-Mate</h1>
         <p className="text-lg text-blindmate-darkGray">Your voice-controlled assistant</p>
+        <Button 
+          variant="outline" 
+          onClick={triggerWelcome}
+          className="mt-2"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5 mr-2">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M19.114 5.636a9 9 0 0 1 0 12.728M16.463 8.288a5.25 5.25 0 0 1 0 7.424M6.75 8.25l4.72-4.72a.75.75 0 0 1 1.28.53v15.88a.75.75 0 0 1-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.01 9.01 0 0 1 2.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75Z" />
+          </svg>
+          Start Voice Guide
+        </Button>
       </header>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl mx-auto">

@@ -30,6 +30,8 @@ export const SpeechProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [recognized, setRecognized] = useState('');
   const [utterance, setUtterance] = useState<SpeechSynthesisUtterance | null>(null);
+  const [speakQueue, setSpeakQueue] = useState<Array<{text: string, callback?: () => void}>>([]);
+  const [hasUserInteracted, setHasUserInteracted] = useState(false);
 
   // Initialize speech recognition and synthesis on component mount
   useEffect(() => {
@@ -72,14 +74,56 @@ export const SpeechProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       } else {
         toast.error('Text-to-speech is not supported in this browser.');
       }
+      
+      // Add event listener for any user interaction
+      const setInteracted = () => setHasUserInteracted(true);
+      window.addEventListener('click', setInteracted);
+      window.addEventListener('keydown', setInteracted);
+      window.addEventListener('touchstart', setInteracted);
+      
+      return () => {
+        window.removeEventListener('click', setInteracted);
+        window.removeEventListener('keydown', setInteracted);
+        window.removeEventListener('touchstart', setInteracted);
+        stopListening();
+        stopSpeaking();
+      };
     }
-    
-    // Cleanup
-    return () => {
-      stopListening();
-      stopSpeaking();
-    };
   }, []);
+
+  // Process speak queue when user interacts or when queue changes
+  useEffect(() => {
+    if (hasUserInteracted && speakQueue.length > 0 && !isSpeaking && speechSynthesis) {
+      const { text, callback } = speakQueue[0];
+      const newSpeakQueue = [...speakQueue];
+      newSpeakQueue.shift();
+      setSpeakQueue(newSpeakQueue);
+      
+      const newUtterance = new SpeechSynthesisUtterance(text);
+      
+      newUtterance.onend = () => {
+        setIsSpeaking(false);
+        if (callback) {
+          callback();
+        }
+      };
+      
+      newUtterance.onerror = (event) => {
+        console.error('Speech synthesis error', event);
+        setIsSpeaking(false);
+        toast.error('Failed to speak. Please try again.');
+      };
+      
+      // Use a slightly lower pitch for a more natural sound
+      newUtterance.pitch = 0.9;
+      // Use a moderate rate
+      newUtterance.rate = 0.9;
+      
+      setUtterance(newUtterance);
+      setIsSpeaking(true);
+      speechSynthesis.speak(newUtterance);
+    }
+  }, [hasUserInteracted, speakQueue, isSpeaking, speechSynthesis]);
 
   const startListening = () => {
     if (recognition && !isListening) {
@@ -106,33 +150,14 @@ export const SpeechProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const speak = (text: string, callback?: () => void) => {
-    if (speechSynthesis) {
-      // Stop any ongoing speech
-      stopSpeaking();
-      
-      const newUtterance = new SpeechSynthesisUtterance(text);
-      
-      newUtterance.onend = () => {
-        setIsSpeaking(false);
-        if (callback) {
-          callback();
-        }
-      };
-      
-      newUtterance.onerror = (event) => {
-        console.error('Speech synthesis error', event);
-        setIsSpeaking(false);
-        toast.error('Failed to speak. Please try again.');
-      };
-      
-      // Use a slightly lower pitch for a more natural sound
-      newUtterance.pitch = 0.9;
-      // Use a moderate rate
-      newUtterance.rate = 0.9;
-      
-      setUtterance(newUtterance);
-      setIsSpeaking(true);
-      speechSynthesis.speak(newUtterance);
+    // Add to queue
+    setSpeakQueue(prev => [...prev, { text, callback }]);
+    
+    // If this is the first interaction and there's no speech ongoing, try to trigger user interaction notification
+    if (!hasUserInteracted && !isSpeaking) {
+      toast.info('Please tap anywhere on the screen to enable voice features', {
+        duration: 5000
+      });
     }
   };
 
