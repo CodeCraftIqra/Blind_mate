@@ -19,7 +19,7 @@ interface NavigationStep {
   instruction: string;
   distance: string;
   duration: string;
-  maneuver?: string;
+  maneuver?: string; // Making maneuver optional to fix the type error
 }
 
 const NavigationAssistance = () => {
@@ -201,14 +201,15 @@ const NavigationAssistance = () => {
             instruction: step.instructions.replace(/<[^>]*>/g, ''), // Remove HTML tags
             distance: step.distance.text,
             duration: step.duration.text,
-            maneuver: step.maneuver
+            maneuver: step.maneuver || "straight" // Provide a default value if maneuver is undefined
           }));
           
           // Add final step
           steps.push({
             instruction: `You have arrived at your destination, ${dest.address || 'the destination'}`,
             distance: '0 meters',
-            duration: '0 minutes'
+            duration: '0 minutes',
+            maneuver: "arrive" // Added maneuver property to fix type error
           });
           
           setNavigationSteps(steps);
@@ -331,7 +332,8 @@ const NavigationAssistance = () => {
       { 
         instruction: "You have arrived at your destination", 
         distance: "0 meters", 
-        duration: "0 minutes" 
+        duration: "0 minutes",
+        maneuver: "arrive" // Added maneuver property to fix type error
       }
     ];
   };
