@@ -99,3 +99,16 @@
     @apply bg-background text-foreground;
   }
 }
+
+@keyframes scanLine {
+  0% {
+    top: 0;
+  }
+  100% {
+    top: 100%;
+  }
+}
+
+.animate-scan-line {
+  animation: scanLine 2s linear infinite;
+}

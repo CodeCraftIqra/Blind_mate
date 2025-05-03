@@ -1,19 +1,35 @@
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSpeech } from '@/contexts/SpeechContext';
 import { Button } from '@/components/ui/button';
 import VoiceActionButton from '@/components/VoiceActionButton';
 import ListeningIndicator from '@/components/ListeningIndicator';
 import SpeakingIndicator from '@/components/SpeakingIndicator';
+import { IndianRupee, Camera, ScanLine, Loader2 } from "lucide-react";
+import { toast } from "sonner";
+
+// Backend API URL - update with your actual backend URL when deployed
+const API_URL = "http://localhost:8000";
 
 const CurrencyRecognition = () => {
-  const { speak, startListening, recognized } = useSpeech();
+  const { speak, startListening, recognized, resetRecognized } = useSpeech();
   const navigate = useNavigate();
   const [cameraActive, setCameraActive] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [result, setResult] = useState<string | null>(null);
+  
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
 
   useEffect(() => {
     speak("Currency Recognition. Say 'start scanning' to activate the camera and identify currency notes or coins. To go back to the home screen, say 'go back' or 'home'.");
+    
+    // Clean up function to stop camera when component unmounts
+    return () => {
+      stopCamera();
+    };
   }, []);
 
   useEffect(() => {
@@ -25,20 +41,118 @@ const CurrencyRecognition = () => {
       });
     } else if (recognized.includes('start scanning') || recognized.includes('scan')) {
       startScanning();
+    } else if (recognized.includes('scan again') && !cameraActive) {
+      startScanning();
     }
+    
+    resetRecognized();
   }, [recognized]);
 
-  const startScanning = () => {
-    setCameraActive(true);
-    speak("Starting camera. In the full version, I would now identify Indian currency notes and coins and tell you their value.");
-    
-    // Simulate currency detection
-    setTimeout(() => {
-      const currencies = ["10 rupee note", "50 rupee note", "100 rupee note", "500 rupee note", "5 rupee coin"];
-      const randomCurrency = currencies[Math.floor(Math.random() * currencies.length)];
+  const startCamera = async () => {
+    try {
+      const constraints = {
+        video: {
+          facingMode: 'environment', // Use the back camera on mobile devices
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        }
+      };
       
-      speak(`I detected a ${randomCurrency} in your hand. To scan another note, say 'scan again'.`);
-      setCameraActive(false);
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      streamRef.current = stream;
+      
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        videoRef.current.play();
+      }
+      
+      setCameraActive(true);
+    } catch (error) {
+      console.error("Error accessing camera:", error);
+      toast.error("Could not access camera. Please check permissions.");
+      speak("I couldn't access your camera. Please check your camera permissions.");
+    }
+  };
+
+  const stopCamera = () => {
+    if (streamRef.current) {
+      const tracks = streamRef.current.getTracks();
+      tracks.forEach(track => track.stop());
+      streamRef.current = null;
+    }
+    
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    
+    setCameraActive(false);
+  };
+
+  const captureImage = () => {
+    if (!canvasRef.current || !videoRef.current) return;
+    
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    
+    // Set canvas dimensions to match video
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    
+    // Draw the current video frame onto the canvas
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    
+    // Convert canvas to blob and send to API
+    canvas.toBlob(async (blob) => {
+      if (!blob) return;
+      await recognizeCurrency(blob);
+    }, 'image/jpeg', 0.95);
+  };
+
+  const recognizeCurrency = async (imageBlob: Blob) => {
+    setScanning(true);
+    
+    try {
+      const formData = new FormData();
+      formData.append('file', imageBlob, 'currency.jpg');
+      
+      const response = await fetch(`${API_URL}/recognize-currency/`, {
+        method: 'POST',
+        body: formData,
+      });
+      
+      if (!response.ok) {
+        throw new Error(`API Error: ${response.status}`);
+      }
+      
+      const data = await response.json();
+      setResult(data.currency);
+      
+      // Speak the result
+      speak(`I detected a ${data.currency} in your hand. To scan another note, say 'scan again'.`);
+    } catch (error) {
+      console.error("Currency recognition error:", error);
+      toast.error("Failed to recognize currency. Please try again.");
+      speak("I couldn't recognize the currency. Please try again with better lighting and hold the note steadier.");
+      setResult(null);
+    } finally {
+      setScanning(false);
+      stopCamera();
+    }
+  };
+
+  const startScanning = () => {
+    setResult(null);
+    speak("Starting camera. Please hold the currency note or coin steadily in front of the camera.");
+    startCamera();
+    
+    // Delay capture to allow camera to initialize and user to position the currency
+    setTimeout(() => {
+      if (cameraActive) {
+        captureImage();
+      }
     }, 3000);
   };
 
@@ -65,28 +179,54 @@ const CurrencyRecognition = () => {
 
         {cameraActive ? (
           <div className="relative aspect-video bg-gray-900 rounded-lg overflow-hidden mb-8">
+            <video
+              ref={videoRef}
+              className="absolute inset-0 w-full h-full object-cover"
+              playsInline
+              muted
+            />
+            <canvas
+              ref={canvasRef}
+              className="hidden" // Hidden canvas for image processing
+            />
             <div className="absolute inset-0 flex items-center justify-center text-white">
-              <div className="text-center">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-16 h-16 mx-auto mb-4 animate-pulse text-blindmate-lightBlue">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z" />
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0zM18.75 10.5h.008v.008h-.008V10.5z" />
-                </svg>
-                <p className="text-lg font-medium">Scanning...</p>
-                <p className="text-sm text-gray-300">Hold the currency note or coin steady</p>
-              </div>
+              {scanning && (
+                <div className="text-center z-10">
+                  <Loader2 className="w-16 h-16 mx-auto mb-4 animate-spin text-blindmate-lightBlue" />
+                  <p className="text-lg font-medium">Scanning...</p>
+                  <p className="text-sm text-gray-300">Hold the currency note or coin steady</p>
+                </div>
+              )}
             </div>
+            {/* Scan line animation */}
+            {!scanning && (
+              <div className="absolute left-0 right-0 h-1 bg-blindmate-lightBlue z-10 animate-scan-line" />
+            )}
           </div>
         ) : (
           <Button 
             className="w-full bg-blindmate-blue hover:bg-blindmate-darkBlue text-lg py-6 mb-8"
             onClick={startScanning}
+            disabled={scanning}
           >
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6 mr-2">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z" />
-              <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0zM18.75 10.5h.008v.008h-.008V10.5z" />
-            </svg>
-            Start Scanning
+            {scanning ? (
+              <Loader2 className="w-6 h-6 mr-2 animate-spin" />
+            ) : (
+              <Camera className="w-6 h-6 mr-2" />
+            )}
+            {scanning ? "Scanning..." : "Start Scanning"}
           </Button>
+        )}
+
+        {result && (
+          <div className="bg-green-50 border border-green-200 rounded-lg p-6 mb-8">
+            <div className="flex items-center justify-center">
+              <IndianRupee className="w-10 h-10 text-green-600 mr-3" />
+              <h2 className="text-xl font-semibold text-green-800">
+                {result}
+              </h2>
+            </div>
+          </div>
         )}
 
         <div className="bg-blindmate-lightGray p-6 rounded-lg">
