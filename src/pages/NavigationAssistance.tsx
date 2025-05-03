@@ -6,7 +6,7 @@ import VoiceActionButton from '@/components/VoiceActionButton';
 import ListeningIndicator from '@/components/ListeningIndicator';
 import SpeakingIndicator from '@/components/SpeakingIndicator';
 import { toast } from 'sonner';
-import { MapPin, Navigation, ArrowLeft, ArrowRight } from 'lucide-react';
+import { MapPin, Navigation, ArrowLeft, ArrowRight, Mic, MicOff, Repeat, StopCircle } from 'lucide-react';
 
 // Types for our navigation data
 interface Location {
@@ -23,7 +23,7 @@ interface NavigationStep {
 }
 
 const NavigationAssistance = () => {
-  const { speak, startListening, recognized, stopSpeaking } = useSpeech();
+  const { speak, startListening, stopListening, isListening, recognized, resetRecognized, stopSpeaking } = useSpeech();
   const navigate = useNavigate();
   const mapRef = useRef<HTMLDivElement>(null);
   const googleMapRef = useRef<google.maps.Map | null>(null);
@@ -38,6 +38,7 @@ const NavigationAssistance = () => {
   const [isNavigating, setIsNavigating] = useState<boolean>(false);
   const [isLoadingDirections, setIsLoadingDirections] = useState<boolean>(false);
   const [mapsLoaded, setMapsLoaded] = useState<boolean>(false);
+  const [continuousListening, setContinuousListening] = useState<boolean>(false);
   
   // Initialize Google Maps
   useEffect(() => {
@@ -88,6 +89,8 @@ const NavigationAssistance = () => {
   useEffect(() => {
     if (!recognized) return;
 
+    console.log("Voice command recognized:", recognized);
+
     if (recognized.includes('go back') || recognized.includes('home')) {
       speak("Going back to home screen", () => {
         navigate('/');
@@ -104,7 +107,36 @@ const NavigationAssistance = () => {
       // Capture destination if we're not already navigating
       handleDestinationQuery(recognized);
     }
+
+    // Reset the recognized text
+    resetRecognized();
+
+    // If continuous listening is active, restart listening after processing the command
+    if (continuousListening && isNavigating) {
+      setTimeout(() => {
+        startListening();
+      }, 1000);
+    }
   }, [recognized, navigate]);
+
+  // Manage continuous listening when navigation starts or stops
+  useEffect(() => {
+    if (isNavigating) {
+      // When navigation starts, enable continuous listening mode
+      setContinuousListening(true);
+      startListening();
+      speak("Voice navigation activated. You can say 'next step', 'previous step', 'repeat', or 'stop navigation'.");
+    } else {
+      // When navigation stops, disable continuous listening
+      setContinuousListening(false);
+      stopListening();
+    }
+
+    return () => {
+      // Clean up when component unmounts
+      stopListening();
+    };
+  }, [isNavigating]);
 
   const initializeMap = () => {
     if (!window.google || !window.google.maps || !currentLocation || !mapRef.current) return;
@@ -294,7 +326,7 @@ const NavigationAssistance = () => {
     setIsNavigating(true);
     setCurrentStepIndex(0);
     
-    speak(`I found directions to ${destination}. ${steps.length} steps total.`, () => {
+    speak(`I found directions to ${destination}. ${steps.length} steps total. Voice navigation is now active. Say "next step" to continue.`, () => {
       // Speak the first instruction after a moment
       setTimeout(() => {
         speak(`First step: ${steps[0].instruction}. Distance: ${steps[0].distance}.`);
@@ -383,6 +415,19 @@ const NavigationAssistance = () => {
     }
   };
 
+  // Toggle continuous listening on/off
+  const toggleContinuousListening = () => {
+    if (continuousListening) {
+      setContinuousListening(false);
+      stopListening();
+      toast.info("Voice commands disabled");
+    } else {
+      setContinuousListening(true);
+      startListening();
+      toast.success("Voice commands enabled");
+    }
+  };
+
   return (
     <div className="min-h-screen bg-blindmate-white p-4">
       <div className="max-w-3xl mx-auto">
@@ -403,11 +448,33 @@ const NavigationAssistance = () => {
               Ask for directions to your destination using your voice
             </p>
           ) : (
-            <p className="text-lg text-blindmate-darkGray mb-4">
-              Navigating to: <strong>{destinationQuery}</strong>
-              <br />
-              Step {currentStepIndex + 1} of {navigationSteps.length}
-            </p>
+            <div>
+              <p className="text-lg text-blindmate-darkGray mb-4">
+                Navigating to: <strong>{destinationQuery}</strong>
+                <br />
+                Step {currentStepIndex + 1} of {navigationSteps.length}
+              </p>
+              {/* Voice command status indicator */}
+              <div className="flex items-center justify-center mb-4">
+                <Button 
+                  variant={continuousListening ? "default" : "outline"}
+                  className="flex items-center" 
+                  onClick={toggleContinuousListening}
+                >
+                  {continuousListening ? (
+                    <>
+                      <Mic className="mr-2 h-5 w-5" />
+                      Voice Commands Active
+                    </>
+                  ) : (
+                    <>
+                      <MicOff className="mr-2 h-5 w-5" />
+                      Voice Commands Inactive
+                    </>
+                  )}
+                </Button>
+              </div>
+            </div>
           )}
         </div>
 
@@ -443,12 +510,24 @@ const NavigationAssistance = () => {
             
             <div className="flex flex-col mt-8 space-y-4">
               <h3 className="text-lg font-medium text-blindmate-darkBlue">Voice commands:</h3>
-              <ul className="space-y-2 text-blindmate-darkGray">
-                <li>"Next step" - Hear the next direction</li>
-                <li>"Previous step" - Hear the previous direction</li>
-                <li>"Repeat" - Repeat the current direction</li>
-                <li>"Stop navigation" - End navigation</li>
-              </ul>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="flex items-center bg-white p-3 rounded-lg">
+                  <ArrowRight className="h-5 w-5 mr-2 text-blindmate-darkBlue" />
+                  <span>"Next step"</span>
+                </div>
+                <div className="flex items-center bg-white p-3 rounded-lg">
+                  <ArrowLeft className="h-5 w-5 mr-2 text-blindmate-darkBlue" />
+                  <span>"Previous step"</span>
+                </div>
+                <div className="flex items-center bg-white p-3 rounded-lg">
+                  <Repeat className="h-5 w-5 mr-2 text-blindmate-darkBlue" />
+                  <span>"Repeat"</span>
+                </div>
+                <div className="flex items-center bg-white p-3 rounded-lg">
+                  <StopCircle className="h-5 w-5 mr-2 text-blindmate-darkBlue" />
+                  <span>"Stop navigation"</span>
+                </div>
+              </div>
             </div>
           </div>
         )}
