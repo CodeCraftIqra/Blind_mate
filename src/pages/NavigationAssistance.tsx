@@ -1,4 +1,3 @@
-
 import React, { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSpeech } from '@/contexts/SpeechContext';
@@ -162,6 +161,69 @@ const NavigationAssistance = () => {
       });
   };
 
+  const updateMapWithDestination = (dest: Location) => {
+    if (!googleMapRef.current) return;
+    
+    // Add marker for destination
+    new window.google.maps.Marker({
+      position: { lat: dest.lat, lng: dest.lng },
+      map: googleMapRef.current,
+      title: dest.address || "Your destination",
+      animation: window.google.maps.Animation.DROP,
+    });
+
+    // Fit both points on the map
+    if (currentLocation) {
+      const bounds = new window.google.maps.LatLngBounds();
+      bounds.extend({ lat: currentLocation.lat, lng: currentLocation.lng });
+      bounds.extend({ lat: dest.lat, lng: dest.lng });
+      googleMapRef.current.fitBounds(bounds);
+    }
+  };
+
+  const getDirections = (origin: Location, dest: Location) => {
+    if (!window.google || !directionsRendererRef.current) return;
+    
+    const directionsService = new window.google.maps.DirectionsService();
+    
+    directionsService.route(
+      {
+        origin: { lat: origin.lat, lng: origin.lng },
+        destination: { lat: dest.lat, lng: dest.lng },
+        travelMode: window.google.maps.TravelMode.WALKING,
+      },
+      (response, status) => {
+        if (status === "OK" && response) {
+          directionsRendererRef.current?.setDirections(response);
+          
+          // Convert Google Directions to our format
+          const steps = response.routes[0].legs[0].steps.map((step) => ({
+            instruction: step.instructions.replace(/<[^>]*>/g, ''), // Remove HTML tags
+            distance: step.distance.text,
+            duration: step.duration.text,
+            maneuver: step.maneuver
+          }));
+          
+          // Add final step
+          steps.push({
+            instruction: `You have arrived at your destination, ${dest.address || 'the destination'}`,
+            distance: '0 meters',
+            duration: '0 minutes'
+          });
+          
+          setNavigationSteps(steps);
+          finishLoadingDirections(dest.address || 'your destination', steps);
+        } else {
+          console.error('Directions request failed due to ' + status);
+          // Fallback to simulated directions
+          const simulatedDirections = generateSimulatedDirections(dest.address || 'destination');
+          setNavigationSteps(simulatedDirections);
+          finishLoadingDirections(dest.address || 'your destination', simulatedDirections);
+        }
+      }
+    );
+  };
+
   const getCurrentLocation = () => {
     if (navigator.geolocation) {
       toast.info("Getting your location...");
@@ -224,69 +286,6 @@ const NavigationAssistance = () => {
         finishLoadingDirections(query, simulatedDirections);
       }
     }, 2000);
-  };
-
-  const updateMapWithDestination = (dest: Location) => {
-    if (!googleMapRef.current) return;
-    
-    // Add marker for destination
-    new window.google.maps.Marker({
-      position: { lat: dest.lat, lng: dest.lng },
-      map: googleMapRef.current,
-      title: dest.address || "Your destination",
-      animation: window.google.maps.Animation.DROP,
-    });
-
-    // Fit both points on the map
-    if (currentLocation) {
-      const bounds = new window.google.maps.LatLngBounds();
-      bounds.extend({ lat: currentLocation.lat, lng: currentLocation.lng });
-      bounds.extend({ lat: dest.lat, lng: dest.lng });
-      googleMapRef.current.fitBounds(bounds);
-    }
-  };
-
-  const getDirections = (origin: Location, dest: Location) => {
-    if (!window.google || !directionsRendererRef.current) return;
-    
-    const directionsService = new window.google.maps.DirectionsService();
-    
-    directionsService.route(
-      {
-        origin: { lat: origin.lat, lng: origin.lng },
-        destination: { lat: dest.lat, lng: dest.lng },
-        travelMode: window.google.maps.TravelMode.WALKING,
-      },
-      (response, status) => {
-        if (status === "OK" && response) {
-          directionsRendererRef.current?.setDirections(response);
-          
-          // Convert Google Directions to our format
-          const steps = response.routes[0].legs[0].steps.map((step) => ({
-            instruction: step.instructions.replace(/<[^>]*>/g, ''), // Remove HTML tags
-            distance: step.distance.text,
-            duration: step.duration.text,
-            maneuver: step.maneuver
-          }));
-          
-          // Add final step
-          steps.push({
-            instruction: `You have arrived at your destination, ${dest.address || 'the destination'}`,
-            distance: '0 meters',
-            duration: '0 minutes'
-          });
-          
-          setNavigationSteps(steps);
-          finishLoadingDirections(dest.address || 'your destination', steps);
-        } else {
-          console.error('Directions request failed due to ' + status);
-          // Fallback to simulated directions
-          const simulatedDirections = generateSimulatedDirections(dest.address || 'destination');
-          setNavigationSteps(simulatedDirections);
-          finishLoadingDirections(dest.address || 'your destination', simulatedDirections);
-        }
-      }
-    );
   };
 
   const finishLoadingDirections = (destination: string, steps: NavigationStep[]) => {
@@ -509,4 +508,3 @@ const NavigationAssistance = () => {
 };
 
 export default NavigationAssistance;
-
