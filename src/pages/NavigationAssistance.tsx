@@ -26,19 +26,25 @@ const NavigationAssistance = () => {
   const [continuousListening, setContinuousListening] = useState<boolean>(false);
 
   const navigation = useNavigation(speak);
+  const [transportModes, setTransportModes] = useState<TransportMode[]>([]);
   
-  const transportModes: TransportMode[] = [
-    { mode: google.maps.TravelMode.WALKING, label: "Walking", icon: <Route className="h-5 w-5" /> },
-    { mode: google.maps.TravelMode.DRIVING, label: "Driving", icon: <Navigation className="h-5 w-5" /> },
-    { mode: google.maps.TravelMode.TRANSIT, label: "Transit", icon: <Map className="h-5 w-5" /> },
-  ];
-
   // Initialize Google Maps
   useEffect(() => {
     if (navigation.mapsApiKey) {
       initializeGoogleMaps(navigation.mapsApiKey, navigation.setMapsLoaded);
     }
   }, [navigation.mapsApiKey]);
+
+  // Set up transport modes once maps are loaded
+  useEffect(() => {
+    if (navigation.mapsLoaded && window.google) {
+      setTransportModes([
+        { mode: google.maps.TravelMode.WALKING, label: "Walking", icon: <Route className="h-5 w-5" /> },
+        { mode: google.maps.TravelMode.DRIVING, label: "Driving", icon: <Navigation className="h-5 w-5" /> },
+        { mode: google.maps.TravelMode.TRANSIT, label: "Transit", icon: <Map className="h-5 w-5" /> },
+      ]);
+    }
+  }, [navigation.mapsLoaded]);
 
   // Get user's current location and initialize map on component mount
   useEffect(() => {
@@ -66,23 +72,23 @@ const NavigationAssistance = () => {
     } else if (recognized.includes('repeat') || recognized.includes('say again')) {
       navigation.repeatCurrentStep();
     } else if (recognized.includes('walking') || recognized.includes('by foot') || recognized.includes('on foot')) {
-      navigation.setTravelMode(google.maps.TravelMode.WALKING);
-      if (navigation.destination && navigation.currentLocation) {
+      if (window.google && navigation.destination && navigation.currentLocation) {
+        navigation.setTravelMode(google.maps.TravelMode.WALKING);
         navigation.getDirections(navigation.currentLocation, navigation.destination, google.maps.TravelMode.WALKING);
+        speak("Switching to walking directions.");
       }
-      speak("Switching to walking directions.");
     } else if (recognized.includes('driving') || recognized.includes('by car') || recognized.includes('drive')) {
-      navigation.setTravelMode(google.maps.TravelMode.DRIVING);
-      if (navigation.destination && navigation.currentLocation) {
+      if (window.google && navigation.destination && navigation.currentLocation) {
+        navigation.setTravelMode(google.maps.TravelMode.DRIVING);
         navigation.getDirections(navigation.currentLocation, navigation.destination, google.maps.TravelMode.DRIVING);
+        speak("Switching to driving directions.");
       }
-      speak("Switching to driving directions.");
     } else if (recognized.includes('transit') || recognized.includes('by bus') || recognized.includes('by train')) {
-      navigation.setTravelMode(google.maps.TravelMode.TRANSIT);
-      if (navigation.destination && navigation.currentLocation) {
+      if (window.google && navigation.destination && navigation.currentLocation) {
+        navigation.setTravelMode(google.maps.TravelMode.TRANSIT);
         navigation.getDirections(navigation.currentLocation, navigation.destination, google.maps.TravelMode.TRANSIT);
+        speak("Switching to public transit directions.");
       }
-      speak("Switching to public transit directions.");
     } else if (recognized.includes('open in google maps') || recognized.includes('open google maps')) {
       import('@/utils/maps-utils').then(({ openInGoogleMaps }) => {
         openInGoogleMaps(navigation.currentLocation, navigation.destination, navigation.travelMode, speak);
@@ -232,11 +238,15 @@ const NavigationAssistance = () => {
             goToPreviousStep={navigation.goToPreviousStep}
             transportModes={transportModes}
             setTravelMode={navigation.setTravelMode}
-            onGetDirections={() => navigation.getDirections(
-              navigation.currentLocation!, 
-              navigation.destination!, 
-              navigation.travelMode
-            )}
+            onGetDirections={() => {
+              if (navigation.currentLocation && navigation.destination && window.google) {
+                navigation.getDirections(
+                  navigation.currentLocation, 
+                  navigation.destination, 
+                  navigation.travelMode
+                );
+              }
+            }}
             onStopNavigation={navigation.stopNavigation}
             continuousListening={continuousListening}
             toggleContinuousListening={toggleContinuousListening}

@@ -1,5 +1,4 @@
-
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { toast } from 'sonner';
 import { Location, NavigationStep } from '@/types/navigation-types';
 import { generateSimulatedDirections } from '@/utils/maps-utils';
@@ -14,13 +13,18 @@ export const useNavigation = (speak: (text: string, callback?: () => void) => vo
   const [isNavigating, setIsNavigating] = useState<boolean>(false);
   const [isLoadingDirections, setIsLoadingDirections] = useState<boolean>(false);
   const [mapsLoaded, setMapsLoaded] = useState<boolean>(false);
-  const [travelMode, setTravelMode] = useState<google.maps.TravelMode>(
-    google.maps.TravelMode.WALKING
-  );
+  const [travelMode, setTravelMode] = useState<google.maps.TravelMode | string>('WALKING');
   const [mapsApiKey, setMapsApiKey] = useState<string>("");
 
   const googleMapRef = useRef<google.maps.Map | null>(null);
   const directionsRendererRef = useRef<google.maps.DirectionsRenderer | null>(null);
+  
+  // Update travel mode when Google Maps API is loaded
+  useEffect(() => {
+    if (mapsLoaded && window.google) {
+      setTravelMode(google.maps.TravelMode.WALKING);
+    }
+  }, [mapsLoaded]);
 
   const getCurrentLocation = () => {
     if (navigator.geolocation) {
@@ -64,7 +68,7 @@ export const useNavigation = (speak: (text: string, callback?: () => void) => vo
           setDestination(destLocation);
           
           if (currentLocation) {
-            getDirections(currentLocation, destLocation, travelMode);
+            getDirections(currentLocation, destLocation, travelMode as google.maps.TravelMode);
           } else {
             toast.error("Current location not available");
             speak("I couldn't get your current location. Please try again.");
@@ -99,8 +103,11 @@ export const useNavigation = (speak: (text: string, callback?: () => void) => vo
     }
   };
 
-  const getDirections = (origin: Location, dest: Location, mode: google.maps.TravelMode = travelMode) => {
-    if (!window.google || !directionsRendererRef.current) return;
+  const getDirections = (origin: Location, dest: Location, mode: google.maps.TravelMode) => {
+    if (!window.google || !directionsRendererRef.current) {
+      console.error("Google Maps not loaded or directionsRenderer not initialized");
+      return;
+    }
     
     setTravelMode(mode);
     const directionsService = new window.google.maps.DirectionsService();
@@ -156,18 +163,22 @@ export const useNavigation = (speak: (text: string, callback?: () => void) => vo
     steps: NavigationStep[], 
     totalDistance: string, 
     totalDuration: string,
-    mode: google.maps.TravelMode
+    mode: google.maps.TravelMode | string
   ) => {
     setIsLoadingDirections(false);
     setIsNavigating(true);
     setCurrentStepIndex(0);
     
     // Provide concise but useful information
-    const transportMode = mode === google.maps.TravelMode.DRIVING
-      ? "driving"
-      : mode === google.maps.TravelMode.WALKING
-        ? "walking"
-        : "transit";
+    let transportMode = "walking";
+    
+    if (window.google) {
+      transportMode = mode === google.maps.TravelMode.DRIVING
+        ? "driving"
+        : mode === google.maps.TravelMode.WALKING
+          ? "walking"
+          : "transit";
+    }
     
     speak(`Directions to ${destination} found. Total distance: ${totalDistance}, estimated time by ${transportMode}: ${totalDuration}. Say "open in Google Maps" to navigate with Google Maps app.`, () => {
       // Speak the first instruction after a moment

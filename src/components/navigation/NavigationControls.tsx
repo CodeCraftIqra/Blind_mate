@@ -11,12 +11,12 @@ interface NavigationControlsProps {
   currentStepIndex: number;
   currentLocation: Location | null;
   destination: Location | null;
-  travelMode: google.maps.TravelMode;
+  travelMode: google.maps.TravelMode | string;
   speak: (text: string, callback?: () => void) => void;
   goToNextStep: () => void;
   goToPreviousStep: () => void;
   transportModes: TransportMode[];
-  setTravelMode: (mode: google.maps.TravelMode) => void;
+  setTravelMode: (mode: google.maps.TravelMode | string) => void;
   onGetDirections: () => void;
   onStopNavigation: () => void;
   continuousListening: boolean;

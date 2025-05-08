@@ -6,7 +6,7 @@ interface MapDisplayProps {
   currentLocation: Location | null;
   destination: Location | null;
   mapsLoaded: boolean;
-  travelMode: google.maps.TravelMode;
+  travelMode: google.maps.TravelMode | string;
   onMapInitialized: (map: google.maps.Map, directionsRenderer: google.maps.DirectionsRenderer) => void;
 }
 
@@ -23,14 +23,14 @@ const MapDisplay = ({
 
   // Initialize map after location is found and maps API is loaded
   useEffect(() => {
-    if (currentLocation && mapsLoaded && mapRef.current && !googleMapRef.current) {
+    if (currentLocation && mapsLoaded && window.google && mapRef.current && !googleMapRef.current) {
       initializeMap();
     }
   }, [currentLocation, mapsLoaded]);
 
   // Update directions when destination changes
   useEffect(() => {
-    if (destination && currentLocation && googleMapRef.current && directionsRendererRef.current) {
+    if (destination && currentLocation && googleMapRef.current && directionsRendererRef.current && window.google) {
       updateMapWithDestination(destination);
       getDirections(currentLocation, destination, travelMode);
     }
@@ -103,16 +103,33 @@ const MapDisplay = ({
     }
   };
 
-  const getDirections = (origin: Location, dest: Location, mode: google.maps.TravelMode) => {
+  const getDirections = (origin: Location, dest: Location, mode: google.maps.TravelMode | string) => {
     if (!window.google || !directionsRendererRef.current) return;
     
     const directionsService = new window.google.maps.DirectionsService();
+    let travelMode: google.maps.TravelMode;
+    
+    // Convert string mode to proper enum if needed
+    if (typeof mode === 'string') {
+      switch(mode) {
+        case 'DRIVING':
+          travelMode = google.maps.TravelMode.DRIVING;
+          break;
+        case 'TRANSIT':
+          travelMode = google.maps.TravelMode.TRANSIT;
+          break;
+        default:
+          travelMode = google.maps.TravelMode.WALKING;
+      }
+    } else {
+      travelMode = mode;
+    }
     
     directionsService.route(
       {
         origin: { lat: origin.lat, lng: origin.lng },
         destination: { lat: dest.lat, lng: dest.lng },
-        travelMode: mode,
+        travelMode: travelMode,
       },
       (response, status) => {
         if (status === "OK" && response) {

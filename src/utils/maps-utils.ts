@@ -22,7 +22,7 @@ export const getAddressFromCoordinates = async (lat: number, lng: number): Promi
   }
 };
 
-export const openInGoogleMaps = (currentLocation: Location | null, destination: Location | null, travelMode: google.maps.TravelMode, speak: (text: string, callback?: () => void) => void) => {
+export const openInGoogleMaps = (currentLocation: Location | null, destination: Location | null, travelMode: google.maps.TravelMode | string, speak: (text: string, callback?: () => void) => void) => {
   if (!currentLocation || !destination) {
     speak("I need both your location and destination to open Google Maps.");
     return;
@@ -33,19 +33,25 @@ export const openInGoogleMaps = (currentLocation: Location | null, destination: 
   url += `&destination=${destination.lat},${destination.lng}`;
   
   // Add travel mode
-  switch (travelMode) {
-    case google.maps.TravelMode.DRIVING:
-      url += `&travelmode=driving`;
-      break;
-    case google.maps.TravelMode.WALKING:
-      url += `&travelmode=walking`;
-      break;
-    case google.maps.TravelMode.TRANSIT:
-      url += `&travelmode=transit`;
-      break;
-    default:
-      url += `&travelmode=driving`;
+  let mode = "driving"; // default
+  
+  if (window.google) {
+    if (travelMode === google.maps.TravelMode.WALKING) {
+      mode = "walking";
+    } else if (travelMode === google.maps.TravelMode.TRANSIT) {
+      mode = "transit";
+    } else if (travelMode === google.maps.TravelMode.DRIVING) {
+      mode = "driving";
+    }
+  } else if (typeof travelMode === "string") {
+    if (travelMode === "WALKING") {
+      mode = "walking";
+    } else if (travelMode === "TRANSIT") {
+      mode = "transit";
+    }
   }
+  
+  url += `&travelmode=${mode}`;
   
   speak("Opening Google Maps with directions.");
   window.open(url, '_blank');
@@ -54,17 +60,24 @@ export const openInGoogleMaps = (currentLocation: Location | null, destination: 
 export const initializeGoogleMaps = (mapsApiKey: string, setMapsLoaded: (loaded: boolean) => void) => {
   // Check if Google Maps API is already loaded
   if (window.google && window.google.maps) {
+    console.log("Google Maps API already loaded");
     setMapsLoaded(true);
     return;
   }
 
+  console.log("Loading Google Maps API with key:", mapsApiKey ? "Key provided" : "No key");
+  
   // Create and load the Google Maps script
   const script = document.createElement('script');
   script.src = `https://maps.googleapis.com/maps/api/js?key=${mapsApiKey}&libraries=places`;
   script.async = true;
   script.defer = true;
   script.onload = () => {
+    console.log("Google Maps API loaded successfully");
     setMapsLoaded(true);
+  };
+  script.onerror = (error) => {
+    console.error("Error loading Google Maps API:", error);
   };
   document.head.appendChild(script);
 };
