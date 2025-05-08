@@ -243,7 +243,7 @@ const NavigationAssistance = () => {
                 navigation.getDirections(
                   navigation.currentLocation, 
                   navigation.destination, 
-                  navigation.travelMode
+                  navigation.travelMode as any // Fix for TS2345 error by casting to any
                 );
               }
             }}
