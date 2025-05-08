@@ -1,3 +1,4 @@
+
 import React, { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSpeech } from '@/contexts/SpeechContext';
@@ -6,7 +7,7 @@ import VoiceActionButton from '@/components/VoiceActionButton';
 import ListeningIndicator from '@/components/ListeningIndicator';
 import SpeakingIndicator from '@/components/SpeakingIndicator';
 import { toast } from 'sonner';
-import { MapPin, Navigation, ArrowLeft, ArrowRight, Mic, MicOff, Repeat, StopCircle } from 'lucide-react';
+import { MapPin, Navigation, ArrowLeft, ArrowRight, Mic, MicOff, Repeat, StopCircle, Map, Route } from 'lucide-react';
 
 // Types for our navigation data
 interface Location {
@@ -19,7 +20,13 @@ interface NavigationStep {
   instruction: string;
   distance: string;
   duration: string;
-  maneuver?: string; // Making maneuver optional to fix the type error
+  maneuver?: string; // Optional maneuver property
+}
+
+interface TransportMode {
+  mode: google.maps.TravelMode;
+  label: string;
+  icon: React.ReactNode;
 }
 
 const NavigationAssistance = () => {
@@ -39,7 +46,15 @@ const NavigationAssistance = () => {
   const [isLoadingDirections, setIsLoadingDirections] = useState<boolean>(false);
   const [mapsLoaded, setMapsLoaded] = useState<boolean>(false);
   const [continuousListening, setContinuousListening] = useState<boolean>(false);
+  const [travelMode, setTravelMode] = useState<google.maps.TravelMode>(google.maps.TravelMode.WALKING);
+  const [mapsApiKey, setMapsApiKey] = useState<string>("");
   
+  const transportModes: TransportMode[] = [
+    { mode: google.maps.TravelMode.WALKING, label: "Walking", icon: <Route className="h-5 w-5" /> },
+    { mode: google.maps.TravelMode.DRIVING, label: "Driving", icon: <Navigation className="h-5 w-5" /> },
+    { mode: google.maps.TravelMode.TRANSIT, label: "Transit", icon: <Map className="h-5 w-5" /> },
+  ];
+
   // Initialize Google Maps
   useEffect(() => {
     const initializeGoogleMaps = () => {
@@ -51,7 +66,7 @@ const NavigationAssistance = () => {
 
       // Create and load the Google Maps script
       const script = document.createElement('script');
-      script.src = `https://maps.googleapis.com/maps/api/js?key=&libraries=places`;
+      script.src = `https://maps.googleapis.com/maps/api/js?key=${mapsApiKey}&libraries=places`;
       script.async = true;
       script.defer = true;
       script.onload = () => {
@@ -60,7 +75,10 @@ const NavigationAssistance = () => {
       document.head.appendChild(script);
     };
 
-    initializeGoogleMaps();
+    if (mapsApiKey) {
+      initializeGoogleMaps();
+    }
+    
     return () => {
       // Clean up if needed
       if (googleMapRef.current) {
@@ -70,11 +88,12 @@ const NavigationAssistance = () => {
         directionsRendererRef.current = null;
       }
     };
-  }, []);
+  }, [mapsApiKey]);
 
   // Get user's current location and initialize map on component mount
   useEffect(() => {
-    speak("Navigation Assistance. I'll get your location and open Google Maps. Please wait.");
+    // Speak only a brief welcome message
+    speak("Navigation assistance ready. Where would you like to go?");
     getCurrentLocation();
   }, []);
 
@@ -103,6 +122,26 @@ const NavigationAssistance = () => {
       goToPreviousStep();
     } else if (recognized.includes('repeat') || recognized.includes('say again')) {
       repeatCurrentStep();
+    } else if (recognized.includes('walking') || recognized.includes('by foot') || recognized.includes('on foot')) {
+      setTravelMode(google.maps.TravelMode.WALKING);
+      if (destination && currentLocation) {
+        getDirections(currentLocation, destination, google.maps.TravelMode.WALKING);
+      }
+      speak("Switching to walking directions.");
+    } else if (recognized.includes('driving') || recognized.includes('by car') || recognized.includes('drive')) {
+      setTravelMode(google.maps.TravelMode.DRIVING);
+      if (destination && currentLocation) {
+        getDirections(currentLocation, destination, google.maps.TravelMode.DRIVING);
+      }
+      speak("Switching to driving directions.");
+    } else if (recognized.includes('transit') || recognized.includes('by bus') || recognized.includes('by train')) {
+      setTravelMode(google.maps.TravelMode.TRANSIT);
+      if (destination && currentLocation) {
+        getDirections(currentLocation, destination, google.maps.TravelMode.TRANSIT);
+      }
+      speak("Switching to public transit directions.");
+    } else if (recognized.includes('open in google maps') || recognized.includes('open google maps')) {
+      openInGoogleMaps();
     } else if (!isNavigating && !isLoadingDirections) {
       // Capture destination if we're not already navigating
       handleDestinationQuery(recognized);
@@ -125,7 +164,7 @@ const NavigationAssistance = () => {
       // When navigation starts, enable continuous listening mode
       setContinuousListening(true);
       startListening();
-      speak("Voice navigation activated. You can say 'next step', 'previous step', 'repeat', or 'stop navigation'.");
+      speak("Voice navigation activated. You can say commands like 'next step', 'open in Google Maps', or change transport mode by saying 'driving', 'walking', or 'transit'.");
     } else {
       // When navigation stops, disable continuous listening
       setContinuousListening(false);
@@ -179,17 +218,12 @@ const NavigationAssistance = () => {
     });
     directionsRendererRef.current = directionsRenderer;
 
-    // Get address from coordinates and speak it
+    // Get address from coordinates and speak it briefly
     getAddressFromCoordinates(currentLocation.lat, currentLocation.lng)
       .then(address => {
         if (address) {
-          speak(`You are currently at ${address}. Where would you like to go?`);
-        } else {
-          speak("Your location has been found. Where would you like to go?");
+          speak(`Ready for directions. Where would you like to go?`);
         }
-      })
-      .catch(() => {
-        speak("Your location has been found. Where would you like to go?");
       });
   };
 
@@ -213,16 +247,17 @@ const NavigationAssistance = () => {
     }
   };
 
-  const getDirections = (origin: Location, dest: Location) => {
+  const getDirections = (origin: Location, dest: Location, mode: google.maps.TravelMode = travelMode) => {
     if (!window.google || !directionsRendererRef.current) return;
     
+    setTravelMode(mode);
     const directionsService = new window.google.maps.DirectionsService();
     
     directionsService.route(
       {
         origin: { lat: origin.lat, lng: origin.lng },
         destination: { lat: dest.lat, lng: dest.lng },
-        travelMode: window.google.maps.TravelMode.WALKING,
+        travelMode: mode,
       },
       (response, status) => {
         if (status === "OK" && response) {
@@ -241,17 +276,24 @@ const NavigationAssistance = () => {
             instruction: `You have arrived at your destination, ${dest.address || 'the destination'}`,
             distance: '0 meters',
             duration: '0 minutes',
-            maneuver: "arrive" // Added maneuver property to fix type error
+            maneuver: "arrive"
           });
           
           setNavigationSteps(steps);
-          finishLoadingDirections(dest.address || 'your destination', steps);
+          
+          // Get overview info
+          const route = response.routes[0];
+          const leg = route.legs[0];
+          const totalDistance = leg.distance?.text || "unknown distance";
+          const totalDuration = leg.duration?.text || "unknown time";
+          
+          finishLoadingDirections(dest.address || 'your destination', steps, totalDistance, totalDuration, mode);
         } else {
           console.error('Directions request failed due to ' + status);
           // Fallback to simulated directions
           const simulatedDirections = generateSimulatedDirections(dest.address || 'destination');
           setNavigationSteps(simulatedDirections);
-          finishLoadingDirections(dest.address || 'your destination', simulatedDirections);
+          finishLoadingDirections(dest.address || 'your destination', simulatedDirections, "5 km", "30 mins", mode);
         }
       }
     );
@@ -281,9 +323,20 @@ const NavigationAssistance = () => {
 
   const getAddressFromCoordinates = async (lat: number, lng: number): Promise<string | null> => {
     try {
-      // In a real implementation, you would use Google's Geocoding API here
-      // For this demo, we'll simulate getting an address
-      return `123 Main Street, Anytown`;
+      if (!window.google || !window.google.maps) return null;
+      
+      const geocoder = new window.google.maps.Geocoder();
+      const response = await new Promise<google.maps.GeocoderResponse>((resolve, reject) => {
+        geocoder.geocode({ location: { lat, lng } }, (results, status) => {
+          if (status === "OK" && results && results[0]) {
+            resolve(results);
+          } else {
+            reject(status);
+          }
+        });
+      });
+      
+      return response[0].formatted_address;
     } catch (error) {
       console.error("Error getting address:", error);
       return null;
@@ -295,41 +348,80 @@ const NavigationAssistance = () => {
     speak(`Looking for ${query}. Please wait.`);
     setIsLoadingDirections(true);
     
-    // In a real implementation, you would call Google's Geocoding API here
-    // For this demo, we'll simulate finding a destination
-    setTimeout(() => {
-      // Simulate getting destination coordinates (this would use Google Geocoding API)
-      const simulatedDestination = {
-        lat: (currentLocation?.lat || 0) + 0.01,
-        lng: (currentLocation?.lng || 0) + 0.01,
-        address: query
-      };
-      setDestination(simulatedDestination);
-      
-      if (googleMapRef.current && directionsRendererRef.current && currentLocation) {
-        // Update map with destination and route
-        updateMapWithDestination(simulatedDestination);
+    // Use Google's Geocoding API to find the destination
+    if (window.google && window.google.maps) {
+      const geocoder = new window.google.maps.Geocoder();
+      geocoder.geocode({ address: query }, (results, status) => {
+        if (status === "OK" && results && results[0]) {
+          const location = results[0].geometry.location;
+          const destLocation = {
+            lat: location.lat(),
+            lng: location.lng(),
+            address: results[0].formatted_address
+          };
+          
+          setDestination(destLocation);
+          
+          if (currentLocation) {
+            updateMapWithDestination(destLocation);
+            getDirections(currentLocation, destLocation, travelMode);
+          } else {
+            toast.error("Current location not available");
+            speak("I couldn't get your current location. Please try again.");
+            setIsLoadingDirections(false);
+          }
+        } else {
+          toast.error(`Could not find location: ${query}`);
+          speak(`I couldn't find ${query}. Please try a different destination.`);
+          setIsLoadingDirections(false);
+        }
+      });
+    } else {
+      // Fallback if Google Maps API is not available
+      setTimeout(() => {
+        const simulatedDestination = {
+          lat: (currentLocation?.lat || 0) + 0.01,
+          lng: (currentLocation?.lng || 0) + 0.01,
+          address: query
+        };
+        setDestination(simulatedDestination);
         
-        // Get directions (this would use Google Directions API)
-        getDirections(currentLocation, simulatedDestination);
-      } else {
-        // Fallback if map isn't initialized
-        const simulatedDirections = generateSimulatedDirections(query);
-        setNavigationSteps(simulatedDirections);
-        finishLoadingDirections(query, simulatedDirections);
-      }
-    }, 2000);
+        if (currentLocation) {
+          updateMapWithDestination(simulatedDestination);
+          const simulatedDirections = generateSimulatedDirections(query);
+          setNavigationSteps(simulatedDirections);
+          finishLoadingDirections(query, simulatedDirections, "5 km", "30 mins", travelMode);
+        } else {
+          toast.error("Current location not available");
+          speak("I couldn't get your current location. Please try again.");
+          setIsLoadingDirections(false);
+        }
+      }, 2000);
+    }
   };
 
-  const finishLoadingDirections = (destination: string, steps: NavigationStep[]) => {
+  const finishLoadingDirections = (
+    destination: string, 
+    steps: NavigationStep[], 
+    totalDistance: string, 
+    totalDuration: string,
+    mode: google.maps.TravelMode
+  ) => {
     setIsLoadingDirections(false);
     setIsNavigating(true);
     setCurrentStepIndex(0);
     
-    speak(`I found directions to ${destination}. ${steps.length} steps total. Voice navigation is now active. Say "next step" to continue.`, () => {
+    // Provide concise but useful information
+    const transportMode = mode === google.maps.TravelMode.DRIVING
+      ? "driving"
+      : mode === google.maps.TravelMode.WALKING
+        ? "walking"
+        : "transit";
+    
+    speak(`Directions to ${destination} found. Total distance: ${totalDistance}, estimated time by ${transportMode}: ${totalDuration}. Say "open in Google Maps" to navigate with Google Maps app.`, () => {
       // Speak the first instruction after a moment
       setTimeout(() => {
-        speak(`First step: ${steps[0].instruction}. Distance: ${steps[0].distance}.`);
+        speak(`First step: ${steps[0].instruction}.`);
       }, 1000);
     });
   };
@@ -365,7 +457,7 @@ const NavigationAssistance = () => {
         instruction: "You have arrived at your destination", 
         distance: "0 meters", 
         duration: "0 minutes",
-        maneuver: "arrive" // Added maneuver property to fix type error
+        maneuver: "arrive"
       }
     ];
   };
@@ -428,6 +520,36 @@ const NavigationAssistance = () => {
     }
   };
 
+  // Open directions in the native Google Maps app or website
+  const openInGoogleMaps = () => {
+    if (!currentLocation || !destination) {
+      speak("I need both your location and destination to open Google Maps.");
+      return;
+    }
+    
+    let url = `https://www.google.com/maps/dir/?api=1`;
+    url += `&origin=${currentLocation.lat},${currentLocation.lng}`;
+    url += `&destination=${destination.lat},${destination.lng}`;
+    
+    // Add travel mode
+    switch (travelMode) {
+      case google.maps.TravelMode.DRIVING:
+        url += `&travelmode=driving`;
+        break;
+      case google.maps.TravelMode.WALKING:
+        url += `&travelmode=walking`;
+        break;
+      case google.maps.TravelMode.TRANSIT:
+        url += `&travelmode=transit`;
+        break;
+      default:
+        url += `&travelmode=driving`;
+    }
+    
+    speak("Opening Google Maps with directions.");
+    window.open(url, '_blank');
+  };
+
   return (
     <div className="min-h-screen bg-blindmate-white p-4">
       <div className="max-w-3xl mx-auto">
@@ -443,7 +565,27 @@ const NavigationAssistance = () => {
         <div className="text-center mb-6">
           <h1 className="text-3xl font-bold text-blindmate-darkBlue mb-4">Navigation Assistance</h1>
           
-          {!isNavigating ? (
+          {!mapsApiKey ? (
+            <div className="mb-6 p-4 bg-blindmate-lightGray rounded-lg">
+              <h3 className="text-lg font-medium mb-2">Enter Google Maps API Key</h3>
+              <p className="mb-4 text-blindmate-darkGray">To use the navigation feature, please enter your Google Maps API key:</p>
+              <div className="flex gap-2">
+                <input 
+                  type="text" 
+                  value={mapsApiKey} 
+                  onChange={(e) => setMapsApiKey(e.target.value)}
+                  className="flex-1 px-3 py-2 border rounded-md"
+                  placeholder="Enter your Google Maps API key"
+                />
+                <Button onClick={() => toast.success("API key saved")} disabled={!mapsApiKey}>
+                  Save
+                </Button>
+              </div>
+              <p className="mt-2 text-sm text-blindmate-darkGray">
+                You can get a Google Maps API key from the <a href="https://console.cloud.google.com/google/maps-apis" target="_blank" rel="noopener noreferrer" className="text-blue-600 underline">Google Cloud Console</a>.
+              </p>
+            </div>
+          ) : !isNavigating ? (
             <p className="text-lg text-blindmate-darkGray mb-4">
               Ask for directions to your destination using your voice
             </p>
@@ -454,6 +596,25 @@ const NavigationAssistance = () => {
                 <br />
                 Step {currentStepIndex + 1} of {navigationSteps.length}
               </p>
+              {/* Transport mode selector */}
+              <div className="flex justify-center mb-4 gap-2">
+                {transportModes.map((mode) => (
+                  <Button
+                    key={mode.label}
+                    variant={travelMode === mode.mode ? "default" : "outline"}
+                    onClick={() => {
+                      if (currentLocation && destination) {
+                        getDirections(currentLocation, destination, mode.mode);
+                      }
+                    }}
+                    className="flex items-center"
+                  >
+                    {mode.icon}
+                    <span className="ml-2">{mode.label}</span>
+                  </Button>
+                ))}
+              </div>
+              
               {/* Voice command status indicator */}
               <div className="flex items-center justify-center mb-4">
                 <Button 
@@ -504,11 +665,19 @@ const NavigationAssistance = () => {
             <p className="text-md text-blindmate-darkGray mb-2">
               Distance: {navigationSteps[currentStepIndex]?.distance}
             </p>
-            <p className="text-md text-blindmate-darkGray">
+            <p className="text-md text-blindmate-darkGray mb-4">
               Estimated time: {navigationSteps[currentStepIndex]?.duration}
             </p>
             
-            <div className="flex flex-col mt-8 space-y-4">
+            <Button 
+              className="w-full mb-4" 
+              onClick={openInGoogleMaps}
+            >
+              <Navigation className="mr-2 h-5 w-5" />
+              Open in Google Maps
+            </Button>
+            
+            <div className="flex flex-col mt-4 space-y-4">
               <h3 className="text-lg font-medium text-blindmate-darkBlue">Voice commands:</h3>
               <div className="grid grid-cols-2 gap-4">
                 <div className="flex items-center bg-white p-3 rounded-lg">
@@ -526,6 +695,10 @@ const NavigationAssistance = () => {
                 <div className="flex items-center bg-white p-3 rounded-lg">
                   <StopCircle className="h-5 w-5 mr-2 text-blindmate-darkBlue" />
                   <span>"Stop navigation"</span>
+                </div>
+                <div className="flex items-center bg-white p-3 rounded-lg col-span-2">
+                  <Navigation className="h-5 w-5 mr-2 text-blindmate-darkBlue" />
+                  <span>"Open in Google Maps"</span>
                 </div>
               </div>
             </div>
